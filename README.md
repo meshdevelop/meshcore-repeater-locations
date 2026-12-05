@@ -9,7 +9,7 @@ Published at <https://meshdevelop.github.io/meshcore-repeater-locations/>:
 | File | Use |
 | --- | --- |
 | [`repeaters.bin`](https://meshdevelop.github.io/meshcore-repeater-locations/repeaters.bin) | Compact list for firmware (format below) |
-| [`repeaters.csv`](https://meshdevelop.github.io/meshcore-repeater-locations/repeaters.csv) | The same entries, readable |
+| [`repeaters.csv`](https://meshdevelop.github.io/meshcore-repeater-locations/repeaters.csv) | The same entries, readable: prefix, coordinates, last seen |
 | [`version.txt`](https://meshdevelop.github.io/meshcore-repeater-locations/version.txt) | One line, to check for a new list without downloading it |
 
 ## What is in the list
@@ -23,6 +23,28 @@ Taken from the public [MeshCore map](https://map.meshcore.io/) (`/api/v1/nodes`)
 - one entry per public key, the most recently seen one
 
 Locations are whatever the repeater owners advertise. Some are deliberately rough.
+
+## Data source and licence
+
+The data comes from the [MeshCore Map](https://map.meshcore.io/), which is licensed
+under [Creative Commons Attribution 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/).
+
+Changes made to it here:
+
+- only repeaters and room servers, in the box, on the NL frequency, seen in the last 30 days
+- one entry per public key
+- public keys shortened to their first 3 bytes; names and full keys are not published
+- coordinates rounded to the steps of the file format (about 10–15 m)
+
+The published list (`repeaters.bin`, `repeaters.csv`, `version.txt`) is likewise licensed
+under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). When you reuse it, credit
+the MeshCore Map as the original source.
+
+This project is not affiliated with or endorsed by the MeshCore Map or its maintainers.
+Repeater owners can ask the MeshCore Map to remove their node; a removal reaches this
+list with the next daily build.
+
+The code in this repository is licensed under the MIT licence (see [`LICENSE`](LICENSE)).
 
 ## Updates
 

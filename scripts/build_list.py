@@ -6,7 +6,8 @@ servers in and around the Netherlands on the NL frequency that the map has
 seen in the last 30 days, and writes:
 
 - repeaters.bin  compact sorted list for repeater firmware (format below)
-- repeaters.csv  the same entries, readable, for checking by hand
+- repeaters.csv  the same entries, readable, for checking by hand (prefix,
+                 coordinates, last seen; no names or full keys)
 - version.txt    one line, so a device can tell whether the list changed
                  without downloading it
 - index.html     a small landing page
@@ -286,16 +287,25 @@ def check_shrink(new_count: int, previous: PublishedVersion | None, min_ratio: f
 
 
 def write_csv(path: Path, nodes: list[Node], box=BOX) -> None:
+    """Prefix, coordinates as stored in repeaters.bin, and last-seen date.
+
+    Names and full public keys are left out on purpose: the firmware doesn't
+    need them, and the list should publish no more than it has to.
+    """
     lat_min, lat_max, lon_min, lon_max = _box_degrees(box)
-    rows = sorted(nodes, key=lambda n: (n.public_key[: 2 * PREFIX_LEN], n.public_key))
+    rows = []
+    for n in nodes:
+        qlat, qlon = quantize(n.lat, lat_min, lat_max), quantize(n.lon, lon_min, lon_max)
+        rows.append((n.public_key[: 2 * PREFIX_LEN], qlat, qlon, n.updated))
+    rows.sort()
     with path.open("w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
-        writer.writerow(["prefix", "lat", "lon", "name", "public_key", "last_seen_utc"])
-        for n in rows:
-            lat = dequantize(quantize(n.lat, lat_min, lat_max), lat_min, lat_max)
-            lon = dequantize(quantize(n.lon, lon_min, lon_max), lon_min, lon_max)
-            seen = datetime.fromtimestamp(n.updated, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-            writer.writerow([n.public_key[: 2 * PREFIX_LEN], f"{lat:.5f}", f"{lon:.5f}", n.name, n.public_key, seen])
+        writer.writerow(["prefix", "lat", "lon", "last_seen_utc"])
+        for prefix, qlat, qlon, updated in rows:
+            lat = dequantize(qlat, lat_min, lat_max)
+            lon = dequantize(qlon, lon_min, lon_max)
+            seen = datetime.fromtimestamp(updated, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            writer.writerow([prefix, f"{lat:.5f}", f"{lon:.5f}", seen])
 
 
 def write_index(path: Path, count: int, generated: int) -> None:
@@ -310,8 +320,14 @@ def write_index(path: Path, count: int, generated: int) -> None:
         "<li><a href=\"repeaters.csv\">repeaters.csv</a> (readable)</li>\n"
         "<li><a href=\"version.txt\">version.txt</a></li>\n"
         "</ul>\n"
-        "<p>Source: the public <a href=\"https://map.meshcore.io/\">MeshCore map</a>. "
-        "Format and code: <a href=\"https://github.com/meshdevelop/meshcore-repeater-locations\">GitHub</a>.</p>\n"
+        "<p>Data: <a href=\"https://map.meshcore.io/\">MeshCore Map</a>, licensed under "
+        "<a href=\"https://creativecommons.org/licenses/by/4.0/\">CC BY 4.0</a>. "
+        "Changed: only repeaters and room servers in a fixed area around the Netherlands on 869.618 MHz, "
+        "seen in the last 30 days; public keys shortened to 3-byte prefixes and coordinates rounded. "
+        "This list is published under CC BY 4.0 as well. "
+        "Not affiliated with or endorsed by the MeshCore Map.</p>\n"
+        "<p>Format and code (MIT): "
+        "<a href=\"https://github.com/meshdevelop/meshcore-repeater-locations\">GitHub</a>.</p>\n"
         "</body></html>\n",
         encoding="utf-8",
     )

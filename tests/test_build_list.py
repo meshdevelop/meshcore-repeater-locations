@@ -195,7 +195,11 @@ class TestBuild:
         assert {p.name for p in tmp_path.iterdir()} == {"repeaters.bin", "repeaters.csv", "version.txt", "index.html"}
         assert len(bl.decode((tmp_path / "repeaters.bin").read_bytes()).entries) == 2
         rows = (tmp_path / "repeaters.csv").read_text().splitlines()
-        assert rows[0] == "prefix,lat,lon,name,public_key,last_seen_utc"
+        assert rows[0] == "prefix,lat,lon,last_seen_utc"
+        assert all(len(r.split(",")) == 4 for r in rows)
+        assert "Rptr" not in (tmp_path / "repeaters.csv").read_text()
+        index = (tmp_path / "index.html").read_text()
+        assert "creativecommons.org/licenses/by/4.0" in index
         assert len(rows) == 3
 
     def test_unchanged_content(self, tmp_path):
