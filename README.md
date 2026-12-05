@@ -1,1 +1,90 @@
-# meshcore-repeater-locations
+# MeshCore repeater locations
+
+A compact, daily-updated list of MeshCore repeater and room server locations in and
+around the Netherlands, for firmware and tools that need to place a path hop on the
+map, such as a repeater geofence filter.
+
+Published at <https://meshdevelop.github.io/meshcore-repeater-locations/>:
+
+| File | Use |
+| --- | --- |
+| [`repeaters.bin`](https://meshdevelop.github.io/meshcore-repeater-locations/repeaters.bin) | Compact list for firmware (format below) |
+| [`repeaters.csv`](https://meshdevelop.github.io/meshcore-repeater-locations/repeaters.csv) | The same entries, readable |
+| [`version.txt`](https://meshdevelop.github.io/meshcore-repeater-locations/version.txt) | One line, to check for a new list without downloading it |
+
+## What is in the list
+
+Taken from the public [MeshCore map](https://map.meshcore.io/) (`/api/v1/nodes`):
+
+- repeaters and room servers (map types 2 and 3) with a valid public key and a location
+- inside latitude 49.5–55.0, longitude 1.5–9.5 (the Netherlands plus about 150 km)
+- on 869.618 MHz ± 0.05 (the NL preset), or with no frequency on the map
+- seen by the map in the last 30 days; nodes without a date are left out
+- one entry per public key, the most recently seen one
+
+Locations are whatever the repeater owners advertise. Some are deliberately rough.
+
+## Updates
+
+A GitHub Action builds the list every day at 03:41 UTC and can be started by hand.
+It publishes only when the content changed. It refuses to publish when the map API
+fails or the list shrinks by more than 20% compared with the published one, so a map
+glitch never empties the list; the previous list stays online.
+
+## `repeaters.bin` format (version 1)
+
+All integers little-endian.
+
+Header, 32 bytes:
+
+| Offset | Size | Field | Value |
+| --- | --- | --- | --- |
+| 0 | 4 | magic | `MCRL` |
+| 4 | 1 | format | `1` |
+| 5 | 1 | prefix_len | `3` |
+| 6 | 2 | flags | `0` |
+| 8 | 4 | generated | uint32, Unix time of the build |
+| 12 | 4 | count | uint32, number of entries |
+| 16 | 4 | lat_min | int32, microdegrees |
+| 20 | 4 | lat_max | int32, microdegrees |
+| 24 | 4 | lon_min | int32, microdegrees |
+| 28 | 4 | lon_max | int32, microdegrees |
+
+Then `count` entries of 7 bytes, sorted by prefix (then latitude, then longitude):
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 0 | 3 | first 3 bytes of the public key |
+| 3 | 2 | uint16 latitude: `lat_min + value × (lat_max − lat_min) / 65535` |
+| 5 | 2 | uint16 longitude: `lon_min + value × (lon_max − lon_min) / 65535` |
+
+Then a 4-byte trailer: the zlib CRC-32 of everything before it.
+
+Several repeaters can share a prefix; their entries are adjacent. A 1- or 2-byte path
+hash matches every entry whose prefix starts with it, so look up the range, not a
+single entry. With the box above, one step is about 10 m north–south and 14 m
+east–west.
+
+`scripts/build_list.py` contains a reference decoder (`decode()`).
+
+## `version.txt`
+
+One line:
+
+```
+MCRL <format> <generated> <count> <file_crc32> <content_crc32>
+```
+
+`file_crc32` equals the trailer of `repeaters.bin`: a device that stored the list
+compares it and downloads only when it differs. `content_crc32` covers the box and
+the entries only, so it does not change with the build time.
+
+## Development
+
+```
+python -m pytest -q
+python scripts/build_list.py --out site            # fetch the map and build
+python scripts/build_list.py --input nodes.json    # build from a saved API response
+```
+
+Only the Python standard library is needed to build; the tests use pytest.
