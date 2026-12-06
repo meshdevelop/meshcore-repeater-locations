@@ -48,7 +48,7 @@ The code in this repository is licensed under the MIT licence (see [`LICENSE`](L
 
 ## Updates
 
-A GitHub Action builds the list every day at 03:41 UTC and can be started by hand.
+A GitHub Action builds the list every day at 12:41 UTC and can be started by hand.
 It publishes only when the content changed. It refuses to publish when the map API
 fails or the list shrinks by more than 20% compared with the published one, so a map
 glitch never empties the list; the previous list stays online.
