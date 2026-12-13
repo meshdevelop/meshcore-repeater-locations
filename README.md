@@ -11,6 +11,7 @@ Published at <https://meshdevelop.github.io/meshcore-repeater-locations/>:
 | [`repeaters.bin`](https://meshdevelop.github.io/meshcore-repeater-locations/repeaters.bin) | Compact list for firmware (format below) |
 | [`repeaters.csv`](https://meshdevelop.github.io/meshcore-repeater-locations/repeaters.csv) | The same entries, readable: prefix, coordinates, last seen |
 | [`version.txt`](https://meshdevelop.github.io/meshcore-repeater-locations/version.txt) | One line, to check for a new list without downloading it |
+| [`geo/<circle>/`](https://meshdevelop.github.io/meshcore-repeater-locations/) | CLI lines for geofence prefix lists (see below) |
 
 ## What is in the list
 
@@ -45,6 +46,34 @@ Repeater owners can ask the MeshCore Map to remove their node; a removal reaches
 list with the next daily build.
 
 The code in this repository is licensed under the MIT licence (see [`LICENSE`](LICENSE)).
+
+## Geofence prefix lists
+
+Repeaters with the [meshdevelop geofence firmware](https://github.com/meshdevelop/meshcore-repeater-geofence)
+that can't hold or download `repeaters.bin` (nRF52 boards such as the SenseCAP Solar, ESP32
+builds without Wi-Fi) judge paths with a prefix list instead: the 3-byte prefixes of the
+repeaters inside the geofence circle, entered by CLI. For each circle in
+[`circles.json`](circles.json) (`{"<name>": [lat, lon, km]}`), every build publishes in
+`geo/<name>/`:
+
+| File | Use |
+| --- | --- |
+| `load.txt` | Initial load: `filter geo prefix clear`, then the `add` lines |
+| `from-<crc>.txt` | Update for a repeater whose `filter geo prefix` reports `<crc>`: `remove` lines, then `add` lines; one per recent build (up to 30), and `from-00000000.txt` for an empty list |
+| `history.json` | The prefix lists of the recent builds, read back by the next build to make the update files |
+| `error.txt` | Only when more than 256 repeaters are inside the circle; then no command files are published |
+
+A prefix ends in `:2` when a repeater outside the circle shares its first 2 bytes, `:3` when it
+shares all 3. Each line holds up to 12 entries, so it fits a CLI command sent over LoRa, and
+every file ends with `filter geo prefix`: its reply shows the count and CRC, which should match
+the ones on the [index page](https://meshdevelop.github.io/meshcore-repeater-locations/). If
+there is no update file for the repeater's CRC (too old, or the list was edited by hand), use
+`load.txt`. Distances and the CRC are computed as the firmware computes them, from the
+coordinates as stored in `repeaters.bin`. For a circle that isn't published,
+`scripts/geo_prefix_cmds.py` in the firmware repository makes the lines from `repeaters.csv`.
+
+The code is in [`scripts/geo_prefixes.py`](scripts/geo_prefixes.py). Moving a circle or changing
+its radius starts a new history, so update files only cover builds with the same circle.
 
 ## Updates
 

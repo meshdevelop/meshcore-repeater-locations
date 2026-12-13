@@ -11,6 +11,8 @@ seen in the last 30 days, and writes:
 - version.txt    one line, so a device can tell whether the list changed
                  without downloading it
 - index.html     a small landing page
+- geo/<circle>/  CLI lines for geofence prefix lists (see geo_prefixes.py), for
+                 the circles in circles.json
 
 Only the Python standard library is used.
 
@@ -62,6 +64,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import geo_prefixes
+
 MAP_NODES_URL = "https://map.meshcore.io/api/v1/nodes"
 USER_AGENT = "meshcore-repeater-locations (+https://github.com/meshdevelop/meshcore-repeater-locations)"
 
@@ -81,6 +85,7 @@ FREQ_TOLERANCE_MHZ = 0.05
 FORWARDING_TYPES = {2, 3}  # repeater, room server
 MAX_AGE_DAYS = 30
 MIN_COUNT_RATIO = 0.8  # refuse to publish if the list shrinks by more than 20%
+CIRCLES_FILE = Path(__file__).resolve().parent.parent / "circles.json"
 
 
 @dataclass(frozen=True)
@@ -308,7 +313,37 @@ def write_csv(path: Path, nodes: list[Node], box=BOX) -> None:
             writer.writerow([prefix, f"{lat:.5f}", f"{lon:.5f}", seen])
 
 
-def write_index(path: Path, count: int, generated: int) -> None:
+def _geo_index(summaries: list[geo_prefixes.Summary]) -> str:
+    if not summaries:
+        return ""
+    items = []
+    for s in summaries:
+        c = s.circle
+        name = html.escape(c.name)
+        where = f"{c.km:g} km around {c.lat:.5f},{c.lon:.5f}"
+        if s.error:
+            items.append(f"<li>{name} ({where}): not published, {html.escape(s.error)}</li>")
+            continue
+        older = [x for x in s.updates_from if x not in ("00000000", s.crc)]
+        updates = ", ".join(f"<a href=\"geo/{name}/from-{x}.txt\">{x}</a>" for x in reversed(older)) or "none yet"
+        items.append(
+            f"<li><b>{name}</b> ({where}): {s.count} prefixes, crc <code>{s.crc}</code>. "
+            f"<a href=\"geo/{name}/load.txt\">load.txt</a> (initial load); "
+            f"update from crc: {updates}</li>"
+        )
+    return (
+        "<h2>Geofence prefix lists</h2>\n"
+        "<p>For repeaters with the meshdevelop geofence firmware that judge with a prefix list "
+        "(no Wi-Fi or not enough memory for repeaters.bin). Send the lines of a file as CLI commands. "
+        "<code>filter geo prefix</code> shows the repeater's count and crc: with an empty list use "
+        "<code>load.txt</code> (or <code>from-00000000.txt</code>), otherwise "
+        "<code>from-&lt;crc&gt;.txt</code> for its crc, or <code>load.txt</code> if there is none. "
+        "The last line of each file is <code>filter geo prefix</code>; its reply should show the crc below.</p>\n"
+        "<ul>\n" + "\n".join(items) + "\n</ul>\n"
+    )
+
+
+def write_index(path: Path, count: int, generated: int, geo: list[geo_prefixes.Summary] | None = None) -> None:
     when = datetime.fromtimestamp(generated, timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     path.write_text(
         "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">"
@@ -320,7 +355,8 @@ def write_index(path: Path, count: int, generated: int) -> None:
         "<li><a href=\"repeaters.csv\">repeaters.csv</a> (readable)</li>\n"
         "<li><a href=\"version.txt\">version.txt</a></li>\n"
         "</ul>\n"
-        "<p>Data: <a href=\"https://map.meshcore.io/\">MeshCore Map</a>, licensed under "
+        + _geo_index(geo or [])
+        + "<p>Data: <a href=\"https://map.meshcore.io/\">MeshCore Map</a>, licensed under "
         "<a href=\"https://creativecommons.org/licenses/by/4.0/\">CC BY 4.0</a>. "
         "Changed: only repeaters and room servers in a fixed area around the Netherlands on 869.618 MHz, "
         "seen in the last 30 days; public keys shortened to 3-byte prefixes and coordinates rounded. "
@@ -347,8 +383,11 @@ def build(
     out_dir: Path,
     previous: PublishedVersion | None,
     now: int,
+    circles: list[geo_prefixes.Circle] | None = None,
+    previous_geo: Path | None = None,
 ) -> bool:
-    """Write the site files to ``out_dir``. Returns True when the content changed."""
+    """Write the site files to ``out_dir``. Returns True when the content changed,
+    the list itself or one of the geofence prefix lists."""
     selected = select_nodes(nodes, now)
     check_shrink(len(selected), previous)
     entries = make_entries(selected)
@@ -359,8 +398,10 @@ def build(
     (out_dir / "repeaters.bin").write_bytes(data)
     (out_dir / "version.txt").write_text(version_line(data, entries, now), encoding="ascii")
     write_csv(out_dir / "repeaters.csv", selected)
-    write_index(out_dir / "index.html", len(entries), now)
-    return changed
+    points = decode(data).entries  # coordinates exactly as the firmware reads them
+    summaries, geo_changed = geo_prefixes.build(points, circles or [], previous_geo, out_dir, now)
+    write_index(out_dir / "index.html", len(entries), now, summaries)
+    return changed or geo_changed
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -368,6 +409,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, default=Path("site"), help="output directory")
     parser.add_argument("--input", type=Path, help="read nodes from this JSON file instead of the map API")
     parser.add_argument("--previous", type=Path, help="the currently published version.txt, if any")
+    parser.add_argument("--circles", type=Path, default=CIRCLES_FILE, help="geofence circles (circles.json)")
+    parser.add_argument("--previous-geo", type=Path,
+                        help="directory with the published geo/<circle>/history.json files, if any")
     parser.add_argument("--github-output", type=Path, help="append changed=true|false here (GITHUB_OUTPUT)")
     args = parser.parse_args(argv)
 
@@ -377,7 +421,8 @@ def main(argv: list[str] | None = None) -> int:
 
     nodes = json.loads(args.input.read_text(encoding="utf-8")) if args.input else fetch_nodes()
     try:
-        changed = build(nodes, args.out, previous, int(time.time()))
+        circles = geo_prefixes.load_circles(args.circles) if args.circles.is_file() else []
+        changed = build(nodes, args.out, previous, int(time.time()), circles, args.previous_geo)
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

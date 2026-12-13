@@ -46,9 +46,16 @@ jobs:
         run: |
           url="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/version.txt"
           curl -fsSL "$url" -o previous-version.txt || echo "No published list yet"
+      - name: Fetch the published geofence prefix histories
+        run: |
+          base="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/geo"
+          for c in $(python -c 'import json; print(" ".join(json.load(open("circles.json"))))'); do
+            mkdir -p "previous-geo/$c"
+            curl -fsSL "$base/$c/history.json" -o "previous-geo/$c/history.json" || echo "No published history for $c yet"
+          done
       - name: Build the list
         id: list
-        run: python scripts/build_list.py --out site --previous previous-version.txt --github-output "$GITHUB_OUTPUT"
+        run: python scripts/build_list.py --out site --previous previous-version.txt --previous-geo previous-geo --github-output "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@v5
         if: steps.list.outputs.changed == 'true' || inputs.force
         with:

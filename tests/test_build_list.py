@@ -229,6 +229,7 @@ class TestBuild:
         assert bl.main(["--input", str(source), "--out", str(tmp_path / "s1"), "--github-output", str(gh)]) == 0
         previous = tmp_path / "s1" / "version.txt"
         assert bl.main(
-            ["--input", str(source), "--out", str(tmp_path / "s2"), "--previous", str(previous), "--github-output", str(gh)]
+            ["--input", str(source), "--out", str(tmp_path / "s2"), "--previous", str(previous),
+             "--previous-geo", str(tmp_path / "s1" / "geo"), "--github-output", str(gh)]
         ) == 0
         assert gh.read_text().splitlines() == ["changed=true", "changed=false"]
